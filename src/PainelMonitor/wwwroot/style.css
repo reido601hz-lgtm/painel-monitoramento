@@ -420,11 +420,11 @@ body {
 .lbl b i {
   font-style: normal;
   font-weight: normal;
-  font-size: 18px;
+  font-size: 20px;
   color: #9fb4c7;
 }
 
-#io li b i { font-size: 16px; }
+#io li b i { font-size: 18px; }
 
 /* rede e discos: ate 7 linhas, entao a linha e o texto ficam um pouco menores (20px) */
 #io li {

@@ -39,7 +39,8 @@
     var p = Math.max(0, Math.min(100, pct || 0)) / 100;
     var offset = 364 * (1 - p);
     circle.setAttribute('stroke-dashoffset', offset.toFixed(1));
-    circle.setAttribute('stroke', p < 0.6 ? '#00F0FF' : (p < 0.85 ? '#f59e0b' : '#ef4444'));
+    /* a cor do anel e' fixa (ciano, do index.html): carga alta jogando e' o estado desejado e nao
+       um alarme; laranja e vermelho ficam so' para a temperatura */
     /* ponta reta: com 0% o traco de comprimento zero ainda aparecia como um fio no topo */
     circle.setAttribute('stroke-opacity', p <= 0.004 ? '0' : '1');
 
@@ -61,6 +62,11 @@
     var kb = v / 1024;
     if (kb < 1000) return num(kb, 0) + 'K';
     return num(kb / 1024, 1) + 'M';
+  }
+
+  /* "24K" -> "24<i>K</i>": a unidade (ultima letra) sai da cor do numero, ver .card li b i no CSS */
+  function comUnidade(s) {
+    return s.substring(0, s.length - 1) + '<i>' + s.charAt(s.length - 1) + '</i>';
   }
 
   function bytes(v) {
@@ -154,18 +160,24 @@
   function renderList(ulId, key, items) {
     var sig = '';
     var i;
-    for (i = 0; i < items.length; i++) sig += items[i].name + '=' + items[i].value + '|';
+    for (i = 0; i < items.length; i++) {
+      sig += items[i].name + '=' + (items[i].html !== undefined ? items[i].html : items[i].value + (items[i].unit || '')) +
+        '/' + (items[i].cls || '') + '|';
+    }
     if (sig === cache[key]) return;
     cache[key] = sig;
 
     var ul = get(ulId);
     if (!ul) return;
 
+    /* so o NUMERO leva a cor de estado; a unidade vai num <i> (CSS: .card li b i) em cinza e sem
+       negrito, como ja era nos aneis. "html" e' texto ja montado aqui, a partir de numeros. */
     var html = '';
     for (i = 0; i < items.length; i++) {
       var it = items[i];
-      html += '<li><span>' + escapeHtml(it.name) + '</span><b class="' + (it.cls || '') + '">' +
-        escapeHtml(it.value) + '</b></li>';
+      var corpo = it.html !== undefined ? it.html :
+        escapeHtml(it.value) + (it.unit ? '<i>' + escapeHtml(it.unit) + '</i>' : '');
+      html += '<li><span>' + escapeHtml(it.name) + '</span><b class="' + (it.cls || '') + '">' + corpo + '</b></li>';
     }
     ul.innerHTML = html;
   }
@@ -175,11 +187,6 @@
   }
 
   /* ---------------- render ---------------- */
-
-  function bars(pct) {
-    var e = pct >= 90 ? 'crit' : (pct >= 70 ? 'warn' : '');
-    return e;
-  }
 
   function renderCoreBars(cores) {
     var box = get('cores');
@@ -230,18 +237,14 @@
       var vt = d.gpu.memTotalMb || 0;
       var vu = d.gpu.memUsedMb || 0;
       var vp = vt > 0 ? (vu / vt) * 100 : 0;
-      get('vramText').innerHTML = num(vu / 1024, 1) + ' / ' + num(vt / 1024, 1) + ' GB';
-      var vb = get('vramBar');
-      vb.style.width = vp + '%';
-      vb.className = bars(vp);
+      get('vramText').innerHTML = num(vu / 1024, 1) + ' / ' + num(vt / 1024, 1) + '<i> GB</i>';
+      get('vramBar').style.width = vp + '%';
     }
 
     /* RAM */
     if (d.ram) {
-      get('ramText').innerHTML = num(d.ram.usedGb, 1) + ' / ' + num(d.ram.totalGb, 1) + ' GB';
-      var rb = get('ramBar');
-      rb.style.width = (d.ram.percent || 0) + '%';
-      rb.className = bars(d.ram.percent || 0);
+      get('ramText').innerHTML = num(d.ram.usedGb, 1) + ' / ' + num(d.ram.totalGb, 1) + '<i> GB</i>';
+      get('ramBar').style.width = (d.ram.percent || 0) + '%';
     }
 
     get('uptime').innerHTML = uptime(d.uptimeSec);
@@ -264,15 +267,16 @@
         if (gpuRpm > 0 && f.name === 'GPU' && !(f.rpm > 0)) continue;
         fans.push({
           name: f.name,
-          value: f.rpm > 0 ? num(f.rpm, 0) + ' rpm' : num(f.percent, 0) + '%'
+          value: f.rpm > 0 ? num(f.rpm, 0) : num(f.percent, 0),
+          unit: f.rpm > 0 ? ' rpm' : '%'
         });
       }
-      if (gpuRpm > 0) fans.push({ name: 'GPU', value: num(gpuRpm, 0) + ' rpm' });
+      if (gpuRpm > 0) fans.push({ name: 'GPU', value: num(gpuRpm, 0), unit: ' rpm' });
     }
     /* o card cabe 6 linhas de 36 px; com as ventoinhas da GPU (rpm) a lista chega a 7: saem
        primeiro as que so tem porcentagem (a GPU ja aparece em rpm) e depois o excedente */
     for (var fi = fans.length - 1; fi >= 0 && fans.length > 6; fi--) {
-      if (/%$/.test(fans[fi].value)) fans.splice(fi, 1);
+      if (fans[fi].unit === '%') fans.splice(fi, 1);
     }
     if (fans.length > 6) fans.length = 6;
     if (!fans.length) fans.push({ name: 'sem leitura', value: '--' });
@@ -288,7 +292,8 @@
       for (var t = 0; t < tl.length && t < TEMP_MAX; t++) {
         temps.push({
           name: shortName(tl[t].t.name, 22),
-          value: num(tl[t].t.value, 0) + '\u00b0C',
+          value: num(tl[t].t.value, 0),
+          unit: '\u00b0C',
           cls: classeTemp(tipoSensor(tl[t].t.name), tl[t].t.value)
         });
       }
@@ -330,7 +335,8 @@
     for (var q = 0; q < quentes.length; q++) {
       io.push({
         name: quentes[q].nome,
-        value: num(quentes[q].temp, 0) + '\u00b0C', /* sem o % de uso e sem espaco antes do grau */
+        value: num(quentes[q].temp, 0), /* sem o % de uso e sem espaco antes do grau */
+        unit: '\u00b0C',
         cls: classeTemp(quentes[q].tipo, quentes[q].temp)
       });
     }
@@ -341,7 +347,7 @@
     if (nets.length) {
       io.push({
         name: shortName(nets[0].name, 18),
-        value: '\u2193' + bytesCurto(nets[0].down) + ' \u2191' + bytesCurto(nets[0].up)
+        html: '\u2193' + comUnidade(bytesCurto(nets[0].down)) + ' \u2191' + comUnidade(bytesCurto(nets[0].up))
       });
     }
     renderList('io', 'io', io);

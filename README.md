@@ -208,6 +208,24 @@ altura. Só `wwwroot` mudou (HTML, CSS e `app.js`, bloco "modo relógio"); o ser
   depois de reiniciar o app, mas se algum dia ele insistir no JS antigo, a saída é `Cache-Control: no-cache` nos
   arquivos estáticos (`UseStaticFiles` no `Program.cs`).
 
+## Regra de cor da interface (2026-12-03)
+
+Revisão de UI do painel (backup antes: `backup-ui-2026-12-03-2023`, só local). Regra que o `wwwroot` passou a
+seguir: **branco** = leitura principal (% do anel, FPS), **ciano** = valor secundário (rpm, GB, rede, 1% low),
+**verde/laranja/vermelho só para estado de temperatura**, **cinza = unidade e rótulo**. Mudanças:
+
+- A unidade (°C, rpm, K, GB) agora fica num `<i>` cinza e sem negrito (`.card li b i`, `.lbl b i` no CSS); só o
+  número leva a cor de estado. Antes, nas listas, "85°C" ficava laranja inteiro enquanto o anel já mostrava a
+  unidade em cinza. `renderList` aceita `unit` (ou `html`, para a linha da rede).
+- O anel de CPU/GPU e as barras de RAM/VRAM não mudam mais de cor com a carga (ficam ciano): carga alta jogando
+  é o estado desejado, não alarme. Quem avisa é a temperatura. **Consequência:** RAM quase cheia não pinta mais
+  a barra de laranja/vermelho.
+- O "1% low" do frametime saiu do laranja (que era quase o laranja de alerta) e usa o ciano de valor.
+- Cache: o servidor manda `ETag`/`Last-Modified` sem `Cache-Control`. No navegador de teste, uma página aberta
+  continuou com o `app.js` e o `style.css` antigos até forçar o recarregamento (`fetch(..., {cache:'reload'})`).
+  Se o tablet insistir no visual antigo depois de reiniciar o app, a saída é `Cache-Control: no-cache` nos
+  estáticos (`UseStaticFiles` no `Program.cs`).
+
 ## Cores das temperaturas (2026-11-18)
 
 Verde = normal, **laranja = atenção**, **vermelho = perto do limite**. Os limites são por tipo de sensor

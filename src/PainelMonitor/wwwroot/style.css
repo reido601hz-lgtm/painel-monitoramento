@@ -290,9 +290,6 @@ body {
   border-radius: 5px;
 }
 
-.bar i.warn { background: #f59e0b; }
-.bar i.crit { background: #ef4444; }
-
 .cores {
   height: 80px;
   font-size: 0;
@@ -353,7 +350,7 @@ body {
 .ft-low b {
   font-family: monospace;
   font-weight: bold;
-  color: #fb923c;
+  color: #22d3ee; /* ciano de valor: laranja e vermelho sao so' de alerta de temperatura */
 }
 
 .ft-svg {
@@ -416,6 +413,18 @@ body {
 .card li b.ok   { color: #4ade80; }
 .card li b.warn { color: #f59e0b; }
 .card li b.crit { color: #ef4444; }
+
+/* unidade (°C, rpm, K, GB): sempre cinza e sem negrito, como nos aneis; so' o numero leva a cor
+   de estado. O app.js escreve a unidade dentro de um <i>. */
+.card li b i,
+.lbl b i {
+  font-style: normal;
+  font-weight: normal;
+  font-size: 18px;
+  color: #9fb4c7;
+}
+
+#io li b i { font-size: 16px; }
 
 /* rede e discos: ate 7 linhas, entao a linha e o texto ficam um pouco menores (20px) */
 #io li {

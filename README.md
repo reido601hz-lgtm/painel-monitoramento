@@ -173,7 +173,9 @@ altura. Só `wwwroot` mudou (HTML, CSS e `app.js`, bloco "modo relógio"); o ser
 - **Dígitos em SVG de 7 segmentos**, não em texto: não dependem das fontes do Android 4.2. Redesenha na virada
   de cada segundo da hora do PC.
 - **Guarda de 6 s em cada requisição** do poll: o WebKit do Android 4.2 pode ignorar `xhr.timeout`, e com o PC
-  desligado a conexão ficaria pendurada por minutos. Com a guarda o relógio entra em ~15 a 27 s.
+  desligado a conexão ficaria pendurada por minutos. Com a guarda o relógio entra 15 s depois da primeira falha;
+  medido no tablet com o servidor derrubado: aos 21 s ainda o painel com o aviso "Sem conexão", e nos quatro testes
+  o relógio já estava na tela entre 31 e 36 s depois da queda.
 - **Limite conhecido:** só aparece se a página **já estava carregada** quando o PC desligou. Se o tablet
   reiniciar com o PC desligado, o PainelKiosk (carrega a URL uma vez, sem retry nem página local; o fonte não
   está no PC) mostra a página de erro do WebView e, de qualquer forma, o relógio do tablet estaria em 1970. O

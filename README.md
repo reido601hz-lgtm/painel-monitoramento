@@ -210,9 +210,26 @@ altura. Só `wwwroot` mudou (HTML, CSS e `app.js`, bloco "modo relógio"); o ser
 
 ## Regra de cor da interface (2026-12-03)
 
-Revisão de UI do painel (backup antes: `backup-ui-2026-12-03-2023`, só local). Regra que o `wwwroot` passou a
-seguir: **branco** = leitura principal (% do anel, FPS), **ciano** = valor secundário (rpm, GB, rede, 1% low),
-**verde/laranja/vermelho só para estado de temperatura**, **cinza = unidade e rótulo**. Mudanças:
+Revisão de UI do painel (backups antes de cada rodada, só locais: `backup-ui-2026-12-03-2023`, `...-2036-antes-unidades-maiores`
+e `...-2042-antes-achados-5-a-10`). Regra que o `wwwroot` passou a seguir (também escrita no cabeçalho do
+`style.css`): **branco** = leitura principal (% do anel, FPS), **ciano `#00F0FF`** = único destaque e valor
+secundário (rpm, GB, rede, 1% low), **verde/laranja/vermelho só para estado de temperatura**, **cinza = unidade e
+rótulo**. Mudanças:
+
+- **Um só ciano** (achado 5): os valores, as barras de núcleos, a linha de frametime e o "1% low" usavam `#22d3ee`
+  e a marca, os anéis e as barras de memória usavam `#00F0FF`. Tudo passou para `#00F0FF` (os anéis e a marca
+  ficam como eram; os valores ficam um pouco mais vivos).
+- **Estado não só por cor** (achado 6): laranja ganha "!" e vermelho "!!" antes do número (`::before` em
+  `.card li b.warn/.crit` e `.gauge-meta .vt.warn/.crit`), para quem não distingue verde, laranja e vermelho. Vai
+  antes do número para a coluna da direita continuar alinhada. Visto no navegador com alertas simulados; no tablet
+  não deu para ver porque nenhum sensor está em alerta.
+- **Rede separada dos discos** (achado 7): a linha do Ethernet ganhou `li.rede` (`renderList` aceita `liCls`),
+  com 9 px de espaço e uma linha mais clara em cima (`#io li.rede`).
+- **`<html lang="pt-BR">`** (achado 10).
+- **Achado 9 (nomes "Sistema 1/2") não aplicado:** a correção pede saber onde fica cada sensor na placa; sem isso
+  qualquer nome seria chute.
+
+Rodadas anteriores:
 
 - A unidade (°C, rpm, K, GB) agora fica num `<i>` cinza e sem negrito (`.card li b i`, `.lbl b i` no CSS); só o
   número leva a cor de estado. Antes, nas listas, "85°C" ficava laranja inteiro enquanto o anel já mostrava a

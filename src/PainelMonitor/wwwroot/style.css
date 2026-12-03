@@ -8,6 +8,12 @@
    (escolha do usuario em 2026-11-18, estilo "K") os textos principais sao 22px brancos,
    nenhum texto fica abaixo de 16px, e a linha de frametime (futura) usa 3px. */
 
+/* Regra de cor (revisao de 2026-12-03). Branco = leitura principal (% do anel, FPS). Ciano #00F0FF =
+   o unico destaque, tambem nos valores secundarios (rpm, GB, rede, 1% low). Verde, laranja e vermelho
+   = SO estado de temperatura; laranja e vermelho ganham "!" e "!!" para nao depender so da cor.
+   Cinza #9fb4c7 = unidade (dentro de um <i>, escrito pelo app.js) e rotulo. Nada que nao seja alerta
+   usa laranja ou vermelho. */
+
 html, body {
   margin: 0;
   padding: 0;
@@ -140,7 +146,7 @@ body {
   font-family: monospace;
   font-weight: bold;
   font-size: 16px;
-  color: #22d3ee;
+  color: #00F0FF;
   background: #0b2233;
   border: 1px solid #1f4a63;
   border-radius: 10px;
@@ -163,7 +169,7 @@ body {
 .selo2 b {
   font-size: 24px;
   font-weight: bold;
-  color: #22d3ee;
+  color: #00F0FF;
 }
 
 /* ---------------- gauges (anel grosso, ponta reta: estilo "Q") ---------------- */
@@ -230,7 +236,7 @@ body {
 .gauge-meta .vt.ok   { color: #4ade80; }
 .gauge-meta .vt.warn { color: #f59e0b; }
 .gauge-meta .vt.crit { color: #ef4444; }
-.gauge-meta .vw { color: #22d3ee; }
+.gauge-meta .vw { color: #00F0FF; }
 .gauge-meta .vc { color: #4ade80; }
 
 .gauge-meta small {
@@ -270,7 +276,7 @@ body {
   top: 0;
   font-family: monospace;
   font-weight: bold;
-  color: #22d3ee;
+  color: #00F0FF;
 }
 
 .bar {
@@ -312,7 +318,7 @@ body {
   bottom: 0;
   width: 100%;
   height: 0%;
-  background: #22d3ee;
+  background: #00F0FF;
   border-radius: 3px 3px 0 0;
 }
 
@@ -350,7 +356,7 @@ body {
 .ft-low b {
   font-family: monospace;
   font-weight: bold;
-  color: #22d3ee; /* ciano de valor: laranja e vermelho sao so' de alerta de temperatura */
+  color: #00F0FF; /* ciano de valor: laranja e vermelho sao so' de alerta de temperatura */
 }
 
 .ft-svg {
@@ -371,7 +377,7 @@ body {
 .ft-cg b {
   font-family: monospace;
   font-weight: bold;
-  color: #22d3ee;
+  color: #00F0FF;
 }
 
 /* ---------------- listas (texto 22px branco, estilo "K") ---------------- */
@@ -405,7 +411,7 @@ body {
   top: 0;
   font-family: monospace;
   font-weight: bold;
-  color: #22d3ee;
+  color: #00F0FF;
   background: #0d1828;
   padding-left: 6px;
 }
@@ -425,6 +431,19 @@ body {
 }
 
 #io li b i { font-size: 18px; }
+
+/* estado nao so por cor: "!" antes do numero em atencao e "!!" em critico, para quem nao distingue
+   verde, laranja e vermelho. Vai ANTES do numero para a coluna da direita continuar alinhada. */
+.card li b.warn::before,
+.gauge-meta .vt.warn::before { content: "!"; margin-right: 4px; }
+.card li b.crit::before,
+.gauge-meta .vt.crit::before { content: "!!"; margin-right: 4px; }
+
+/* a linha da rede fica separada dos discos: cores e unidades diferentes na mesma coluna confundiam */
+#io li.rede {
+  margin-top: 9px;
+  border-top: 1px solid #24405a;
+}
 
 /* rede e discos: ate 7 linhas, entao a linha e o texto ficam um pouco menores (20px) */
 #io li {

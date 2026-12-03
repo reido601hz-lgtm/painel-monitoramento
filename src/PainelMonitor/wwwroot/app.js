@@ -177,7 +177,8 @@
       var it = items[i];
       var corpo = it.html !== undefined ? it.html :
         escapeHtml(it.value) + (it.unit ? '<i>' + escapeHtml(it.unit) + '</i>' : '');
-      html += '<li><span>' + escapeHtml(it.name) + '</span><b class="' + (it.cls || '') + '">' + corpo + '</b></li>';
+      html += '<li' + (it.liCls ? ' class="' + it.liCls + '"' : '') + '><span>' + escapeHtml(it.name) +
+        '</span><b class="' + (it.cls || '') + '">' + corpo + '</b></li>';
     }
     ul.innerHTML = html;
   }
@@ -347,6 +348,7 @@
     if (nets.length) {
       io.push({
         name: shortName(nets[0].name, 18),
+        liCls: 'rede', /* separada dos discos (CSS: #io li.rede) */
         html: '\u2193' + comUnidade(bytesCurto(nets[0].down)) + ' \u2191' + comUnidade(bytesCurto(nets[0].up))
       });
     }

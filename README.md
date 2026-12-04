@@ -219,10 +219,10 @@ rótulo**. Mudanças:
 - **Um só ciano** (achado 5): os valores, as barras de núcleos, a linha de frametime e o "1% low" usavam `#22d3ee`
   e a marca, os anéis e as barras de memória usavam `#00F0FF`. Tudo passou para `#00F0FF` (os anéis e a marca
   ficam como eram; os valores ficam um pouco mais vivos).
-- **Estado não só por cor** (achado 6): laranja ganha "!" e vermelho "!!" antes do número (`::before` em
-  `.card li b.warn/.crit` e `.gauge-meta .vt.warn/.crit`), para quem não distingue verde, laranja e vermelho. Vai
-  antes do número para a coluna da direita continuar alinhada. Visto no navegador com alertas simulados; no tablet
-  não deu para ver porque nenhum sensor está em alerta.
+- **Estado não só por cor** (achado 6): foi aplicado ("!" no laranja e "!!" no vermelho, `::before` no CSS) e
+  **removido no mesmo dia a pedido do usuário** ("não tem necessidade"). O estado voltou a ser só pela cor. Risco
+  assumido: quem não distingue verde, laranja e vermelho não tem outro sinal. O "!" existiu só no commit `3eed8fa`
+  do GitHub e saiu no commit seguinte.
 - **Rede separada dos discos** (achado 7): a linha do Ethernet ganhou `li.rede` (`renderList` aceita `liCls`),
   com 9 px de espaço e uma linha mais clara em cima (`#io li.rede`).
 - **`<html lang="pt-BR">`** (achado 10).

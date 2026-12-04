@@ -10,7 +10,7 @@
 
 /* Regra de cor (revisao de 2026-12-03). Branco = leitura principal (% do anel, FPS). Ciano #00F0FF =
    o unico destaque, tambem nos valores secundarios (rpm, GB, rede, 1% low). Verde, laranja e vermelho
-   = SO estado de temperatura; laranja e vermelho ganham "!" e "!!" para nao depender so da cor.
+   = SO estado de temperatura (so a cor, sem simbolo extra: o usuario achou o "!" desnecessario).
    Cinza #9fb4c7 = unidade (dentro de um <i>, escrito pelo app.js) e rotulo. Nada que nao seja alerta
    usa laranja ou vermelho. */
 
@@ -431,13 +431,6 @@ body {
 }
 
 #io li b i { font-size: 18px; }
-
-/* estado nao so por cor: "!" antes do numero em atencao e "!!" em critico, para quem nao distingue
-   verde, laranja e vermelho. Vai ANTES do numero para a coluna da direita continuar alinhada. */
-.card li b.warn::before,
-.gauge-meta .vt.warn::before { content: "!"; margin-right: 4px; }
-.card li b.crit::before,
-.gauge-meta .vt.crit::before { content: "!!"; margin-right: 4px; }
 
 /* a linha da rede fica separada dos discos: cores e unidades diferentes na mesma coluna confundiam */
 #io li.rede {

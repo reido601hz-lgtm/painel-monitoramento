@@ -17,6 +17,9 @@ namespace PainelMonitor;
 /// - A linha do tempo e' a do proprio PresentMon (TimeInMs), nao a de chegada das linhas: o stdout
 ///   pode vir em rajadas.
 /// - Se o PresentMon faltar, divergir no hash ou cair, so' o FPS some; o resto do painel segue.
+/// - Vigia: em 2026-12-17 o filho ficou vivo, com a sessao ETW viva, mas sem entregar nenhuma linha por
+///   mais de 40 min (o jogo apresentava quadros normalmente). Se nenhuma linha chegar por
+///   <c>vigiaSegundos</c> (padrao 60), o filho e' reiniciado e o motivo vai para o log.
 /// </summary>
 public sealed class FrameHub : BackgroundService
 {
@@ -28,6 +31,10 @@ public sealed class FrameHub : BackgroundService
     private const double SemLinhasMs = 3000;   // sem linhas por 3 s = nada sendo apresentado
     private const double GracaMs = 10000;      // alt-tab: segura o jogo por 10 s
     private const int CapturaSegundos = 3600;  // captura cronometrada; ao terminar o painel reinicia o PresentMon
+    private const double VigiaPadraoMs = 60000;       // sem nenhuma linha por 60 s = filho travado
+    private const double VigiaMinimoMs = 20000;       // piso do config.json (abaixo disso viraria loop de reinicios)
+    private const double VigiaTetoMs = 600000;       // area de trabalho realmente parada: espera no maximo 10 min
+    private const double VigiaVigenciaMs = 1800000;  // 30 min sem o vigia agir: a espera volta ao padrao
 
     // processos que apresentam quadros o tempo todo mas nao sao jogos (sem ".exe", minusculo)
     private static readonly string[] ExcluirPadrao =
@@ -54,6 +61,7 @@ public sealed class FrameHub : BackgroundService
     {
         public bool Ativo = true;
         public double MinFps = 25;
+        public double VigiaMs = VigiaPadraoMs;    // 0 desliga o vigia
         public string? Exe;
         public string Sha256 = Sha256Padrao;
         public readonly HashSet<string> Excluir = new(ExcluirPadrao, StringComparer.OrdinalIgnoreCase);
@@ -71,7 +79,11 @@ public sealed class FrameHub : BackgroundService
     private int _jogoPid;
     private long _jogoVistoTicks;
     private int _linhasDesdeLimpeza;
+    private long _linhasNoFilho;                  // linhas de quadro recebidas do filho atual (diagnostico do vigia)
     private int _diagLinhas;                      // quantas linhas cruas ja foram para o log (diagnostico)
+    private double _limiteVigiaMs;                // limite atual do vigia (dobra a cada acao, ate o teto)
+    private long _ultimaAcaoVigiaTicks;
+    private volatile bool _reiniciadoPeloVigia;
     private volatile bool _rodando;
     private volatile string _erro = "";
 
@@ -122,7 +134,7 @@ public sealed class FrameHub : BackgroundService
 
             _rodando = false;
             if (ct.IsCancellationRequested) break;
-            if (Ms(Stopwatch.GetTimestamp() - inicio) > 60000) espera = TimeSpan.FromSeconds(5);
+            if (Ms(Stopwatch.GetTimestamp() - inicio) > 60000 || _reiniciadoPeloVigia) espera = TimeSpan.FromSeconds(5);
             _log.LogWarning("fps: PresentMon encerrou; nova tentativa em {S} s", espera.TotalSeconds);
             try { await Task.Delay(espera, ct); } catch (OperationCanceledException) { break; }
             espera = TimeSpan.FromSeconds(Math.Min(espera.TotalSeconds * 2, 60));
@@ -158,6 +170,7 @@ public sealed class FrameHub : BackgroundService
         using var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
         ReiniciarEstado();
         _diagLinhas = 0;
+        _reiniciadoPeloVigia = false;
         proc.OutputDataReceived += (_, e) => OnLinha(e.Data);
         proc.ErrorDataReceived += (_, e) =>
         {
@@ -192,6 +205,33 @@ public sealed class FrameHub : BackgroundService
             catch (Exception) { }
         }, CancellationToken.None);
 
+        // vigia: o filho vivo mas sem entregar linha nenhuma (o desktop sempre apresenta algo, e um jogo mais
+        // ainda) e' filho travado; mata para o laco de ExecuteAsync subir outro com a sessao ETW nova.
+        var inicioFilho = Stopwatch.GetTimestamp();
+        var guarda = _op.VigiaMs <= 0 ? Task.CompletedTask : Task.Run(async () =>
+        {
+            try
+            {
+                var limite = LimiteVigia();
+                while (!parar.IsCancellationRequested && !proc.HasExited)
+                {
+                    await Task.Delay(5000, parar.Token);
+                    var ultima = Math.Max(Interlocked.Read(ref _ultimaLinhaTicks), inicioFilho);
+                    var parado = Ms(Stopwatch.GetTimestamp() - ultima);
+                    if (parado < limite) continue;
+
+                    DiagnosticarTravamento(proc, parado, limite);
+                    _limiteVigiaMs = Math.Min(limite * 2, Math.Max(_op.VigiaMs, VigiaTetoMs));
+                    _ultimaAcaoVigiaTicks = Stopwatch.GetTimestamp();
+                    _reiniciadoPeloVigia = true;
+                    try { proc.Kill(true); } catch { }
+                    return;
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { _log.LogWarning(ex, "fps: falha no vigia do PresentMon"); }
+        }, CancellationToken.None);
+
         try
         {
             await proc.WaitForExitAsync(ct);
@@ -209,10 +249,67 @@ public sealed class FrameHub : BackgroundService
             EncerrarSessaoEtw();
         }
 
-        _erro = "PresentMon encerrou (codigo " + proc.ExitCode + ")";
-        if (proc.ExitCode == 0) _log.LogInformation("fps: PresentMon terminou a captura cronometrada; reiniciando");
-        else _log.LogWarning("fps: PresentMon saiu com codigo {Cod}", proc.ExitCode);
+        if (_reiniciadoPeloVigia)
+        {
+            _erro = "PresentMon reiniciado pelo vigia (sem linhas)";
+        }
+        else
+        {
+            _erro = "PresentMon encerrou (codigo " + proc.ExitCode + ")";
+            if (proc.ExitCode == 0) _log.LogInformation("fps: PresentMon terminou a captura cronometrada; reiniciando");
+            else _log.LogWarning("fps: PresentMon saiu com codigo {Cod}", proc.ExitCode);
+        }
         await vigia;
+        await guarda;
+    }
+
+    /// <summary>Limite do vigia para o proximo filho: dobra a cada acao (teto 10 min) e volta ao padrao apos 30 min de calma.</summary>
+    private double LimiteVigia()
+    {
+        if (_ultimaAcaoVigiaTicks != 0 && Ms(Stopwatch.GetTimestamp() - _ultimaAcaoVigiaTicks) > VigiaVigenciaMs)
+            _limiteVigiaMs = 0;
+        if (_limiteVigiaMs < _op.VigiaMs) _limiteVigiaMs = _op.VigiaMs;
+        return _limiteVigiaMs;
+    }
+
+    /// <summary>Uma linha de log com o que ainda da' para saber do filho travado (para achar a causa se voltar a acontecer).</summary>
+    private void DiagnosticarTravamento(Process proc, double paradoMs, double limiteMs)
+    {
+        string cpu = "?", fg = "?", sessao = "?";
+        try { cpu = proc.TotalProcessorTime.TotalSeconds.ToString("N2", CultureInfo.InvariantCulture); } catch { }
+        try
+        {
+            var pid = PidPrimeiroPlano();
+            fg = pid + "/" + Process.GetProcessById(pid).ProcessName;
+        }
+        catch { }
+        try { sessao = ConsultarSessaoEtw(); } catch { }
+        long linhas; lock (_gate) linhas = _linhasNoFilho;
+        _log.LogWarning(
+            "fps: PresentMon sem linhas ha {S:N0} s (limite {L:N0} s); {N} linhas nesta execucao, CPU do filho {Cpu} s, " +
+            "primeiro plano {Fg}, sessao ETW [{Sessao}]; reiniciando o PresentMon",
+            paradoMs / 1000, limiteMs / 1000, linhas, cpu, fg, sessao);
+    }
+
+    /// <summary>Linhas "Status" e "Buffers" de <c>logman query &lt;sessao&gt; -ets</c> (so' para diagnostico; falha vira "?").</summary>
+    private static string ConsultarSessaoEtw()
+    {
+        var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "logman.exe"), $"query {SessaoEtw} -ets")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        using var p = Process.Start(psi);
+        if (p is null) return "?";
+        var saida = p.StandardOutput.ReadToEndAsync();
+        if (!p.WaitForExit(5000)) { try { p.Kill(); } catch { } return "logman sem resposta"; }
+        var ls = saida.Result.Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => l.StartsWith("Status", StringComparison.OrdinalIgnoreCase) || l.StartsWith("Buffers", StringComparison.OrdinalIgnoreCase));
+        var r = string.Join("; ", ls);
+        return r.Length == 0 ? "sem dados (codigo " + p.ExitCode + ")" : Trunc(r, 200);
     }
 
     private static string Trunc(string s, int n) => s.Length <= n ? s : s[..n] + "...";
@@ -251,6 +348,7 @@ public sealed class FrameHub : BackgroundService
             _ultimaLinhaTicks = 0;
             _jogoPid = 0;
             _linhasDesdeLimpeza = 0;
+            _linhasNoFilho = 0;
         }
     }
 
@@ -292,6 +390,8 @@ public sealed class FrameHub : BackgroundService
 
             if (s.TryGetProperty("ativo", out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False) _op.Ativo = v.GetBoolean();
             if (s.TryGetProperty("minFps", out v) && v.TryGetDouble(out var min) && min > 0) _op.MinFps = min;
+            if (s.TryGetProperty("vigiaSegundos", out v) && v.TryGetDouble(out var vig) && vig >= 0)
+                _op.VigiaMs = vig == 0 ? 0 : Math.Max(vig * 1000, VigiaMinimoMs);
             if (s.TryGetProperty("exe", out v) && v.ValueKind == JsonValueKind.String) _op.Exe = v.GetString();
             if (s.TryGetProperty("sha256", out v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: 64 } h) _op.Sha256 = h;
             if (s.TryGetProperty("excluir", out v) && v.ValueKind == JsonValueKind.Array)
@@ -344,6 +444,7 @@ public sealed class FrameHub : BackgroundService
             p.Q.Add(new Quadro(t, (float)ms, (float)cpu, (float)gpu));
             if (t > _agora) _agora = t;
             _ultimaLinhaTicks = Stopwatch.GetTimestamp();
+            _linhasNoFilho++;
             if (++_linhasDesdeLimpeza >= 2000) Limpar();
         }
     }

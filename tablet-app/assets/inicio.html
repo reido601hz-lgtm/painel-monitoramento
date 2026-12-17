@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>BROK - relogio</title>
+<style>
+/* Pagina local do app do tablet (PainelKiosk), carregada de dentro do APK (file:///android_asset).
+   E' a primeira pagina que o app abre: se o PC esta desligado (ou ainda ligando) mostra o relogio;
+   quando o PC responde, entra no painel. O visual do relogio e' o mesmo do "modo relogio" do painel
+   (index.html, style.css e app.js em src/PainelMonitor/wwwroot): preto, digitos brancos de 7
+   segmentos, data embaixo. Se mudar um, mude o outro: poligonos e posicoes tem de continuar iguais. */
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000000; overflow: hidden; }
+body { color: #ffffff; font-family: sans-serif; }
+#stage { position: absolute; left: 0; top: 0; width: 1024px; height: 600px; background: #000000; }
+#relSvg { position: absolute; left: 0; top: 0; }
+.rel-data { position: absolute; left: 0; top: 404px; width: 1024px; height: 56px; line-height: 56px; text-align: center; font-size: 44px; color: #ffffff; }
+.rel-nota { position: absolute; left: 0; top: 546px; width: 1024px; text-align: center; font-size: 18px; color: #6b6b6b; }
+</style>
+</head>
+<body>
+<!-- Comeca preto; o relogio so' aparece se o PC nao responder logo (evita o piscar quando o PC esta ligado). -->
+<div id="stage">
+  <div id="relogio" style="display:none;">
+    <svg id="relSvg" width="1024" height="600" viewBox="0 0 1024 600"></svg>
+    <div class="rel-data" id="relData"></div>
+    <div class="rel-nota" id="relNota"></div>
+  </div>
+</div>
+
+<script>
+/* ES5 puro (WebKit do Android 4.2): sem let/const, sem funcoes seta, sem fetch/Promise. */
+(function () {
+  /* Endereco do painel no PC (o mesmo que o Vigia, o controlador do tablet, usa). */
+  var PAINEL = 'http://<IP-DO-PC>:8080/';
+  var SONDA = PAINEL + 'sonda.js'; /* arquivo minusculo do painel: se carregar, o servidor esta de pe */
+
+  var MOSTRAR_APOS_MS = 3000;   /* sem resposta do PC em 3 s: mostra o relogio */
+  var SONDA_LIMITE_MS = 6000;   /* uma sonda sem resposta em 6 s conta como falha */
+  var SONDA_INTERVALO_MS = 4000; /* pausa entre uma sonda e a proxima */
+
+  /* A hora e' a do proprio tablet em UTC-3 fixo (o tzdata do Android 4.2 ainda aplica horario de verao
+     no Brasil). O RTC do tablet perde a data quando ele desliga de vez (fica em 1970): a data/hora
+     automatica do Android acerta pela internet pouco depois do Wi-Fi conectar. Antes disso (ano < 2026)
+     nao mostra hora nenhuma: hora errada e' pior que nenhuma. */
+  var FUSO_MS = -3 * 3600 * 1000;
+  var HORA_MIN_MS = 1767225600000; /* 2026-01-01T00:00:00Z */
+
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var COR_LIGADO = '#ffffff';
+  var COR_SEG = '#ffffff';
+  var COR_APAGADO = '#2b2b2b';
+  var SEG_MAPA = ['1111110', '0110000', '1101101', '1111001', '0110011',
+                  '1011011', '1011111', '1110000', '1111111', '1111011'];
+  var DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira',
+              'sexta-feira', 'sábado'];
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho',
+               'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+  function get(id) { return document.getElementById(id); }
+  function agora() { return new Date().getTime(); }
+
+  /* ponte para o logcat do tablet: adb logcat -s PainelKiosk */
+  function log(m) {
+    try { window.PainelKiosk.log('inicio: ' + m); } catch (e) { }
+  }
+
+  /* ---------- relogio (mesmos poligonos e posicoes do modo relogio do painel) ---------- */
+
+  var REF_W = 165.5;
+  var REF_H = 301;
+
+  function segRef(i) {
+    var W = REF_W;
+    var H = REF_H;
+    var cy = H / 2;
+    if (i === 0) return [[21.5, 0], [W - 21.5, 0], [W - 13.5, 9], [W - 40.5, 36], [40.5, 36], [13.5, 9]];
+    if (i === 1) return [[W - 6.5, 14], [W - 34.5, 42], [W - 34.5, cy - 25], [W - 16.5, cy - 7], [W, cy - 23], [W, 20]];
+    if (i === 2) return [[W - 6.5, H - 14], [W - 34.5, H - 42], [W - 34.5, cy + 25], [W - 16.5, cy + 7], [W, cy + 23], [W, H - 20]];
+    if (i === 3) return [[21.5, H], [W - 21.5, H], [W - 13.5, H - 9], [W - 40.5, H - 36], [40.5, H - 36], [13.5, H - 9]];
+    if (i === 4) return [[6.5, H - 14], [34.5, H - 42], [34.5, cy + 25], [16.5, cy + 7], [0, cy + 23], [0, H - 20]];
+    if (i === 5) return [[6.5, 14], [34.5, 42], [34.5, cy - 25], [16.5, cy - 7], [0, cy - 23], [0, 20]];
+    return [[23.5, cy], [40.5, cy - 17], [W - 40.5, cy - 17], [W - 23.5, cy], [W - 40.5, cy + 17], [40.5, cy + 17]];
+  }
+
+  function criaDigito(svg, x, y, w, h, cor) {
+    var segs = [];
+    var kx = w / REF_W;
+    var ky = h / REF_H;
+    for (var i = 0; i < 7; i++) {
+      var pts = segRef(i);
+      var txt = '';
+      for (var k = 0; k < pts.length; k++) {
+        txt += (x + pts[k][0] * kx).toFixed(1) + ',' + (y + pts[k][1] * ky).toFixed(1) + ' ';
+      }
+      var pg = document.createElementNS(SVGNS, 'polygon');
+      pg.setAttribute('points', txt);
+      pg.setAttribute('fill', COR_APAGADO);
+      svg.appendChild(pg);
+      segs.push(pg);
+    }
+    return { segs: segs, cor: cor, v: -2 };
+  }
+
+  function setDigito(dig, v) {
+    if (dig.v === v) return;
+    dig.v = v;
+    var mapa = v >= 0 ? SEG_MAPA[v] : '0000000';
+    for (var i = 0; i < 7; i++) {
+      dig.segs[i].setAttribute('fill', mapa.charAt(i) === '1' ? dig.cor : COR_APAGADO);
+    }
+  }
+
+  var montado = false;
+  var relDig = [];
+  var relPontos = [];
+  var relCache = { data: null, nota: null };
+  var mostrando = false;
+  var timerRelogio = null;
+
+  function montar() {
+    if (montado) return;
+    var svg = get('relSvg');
+    if (!svg || !document.createElementNS) return;
+    relDig = [
+      criaDigito(svg, 211, 140, 124, 224, COR_LIGADO),
+      criaDigito(svg, 353, 140, 124, 224, COR_LIGADO),
+      criaDigito(svg, 547, 140, 124, 224, COR_LIGADO),
+      criaDigito(svg, 689, 140, 124, 224, COR_LIGADO),
+      criaDigito(svg, 847, 270, 52, 94, COR_SEG),
+      criaDigito(svg, 909, 270, 52, 94, COR_SEG)
+    ];
+    var ys = [203, 279];
+    for (var c = 0; c < 2; c++) {
+      var ci = document.createElementNS(SVGNS, 'rect');
+      ci.setAttribute('x', '501');
+      ci.setAttribute('y', '' + ys[c]);
+      ci.setAttribute('width', '22');
+      ci.setAttribute('height', '22');
+      ci.setAttribute('fill', COR_LIGADO);
+      svg.appendChild(ci);
+      relPontos.push(ci);
+    }
+    montado = true;
+  }
+
+  function desenhar() {
+    if (!mostrando || !montado) return;
+    var ok = agora() > HORA_MIN_MS; /* hora do tablet ainda no 1970: nao mostra hora */
+    var d = ok ? new Date(agora() + FUSO_MS) : null;
+    var hh = ok ? d.getUTCHours() : -1;
+    var mi = ok ? d.getUTCMinutes() : -1;
+    var ss = ok ? d.getUTCSeconds() : -1;
+    setDigito(relDig[0], ok ? Math.floor(hh / 10) : -1);
+    setDigito(relDig[1], ok ? hh % 10 : -1);
+    setDigito(relDig[2], ok ? Math.floor(mi / 10) : -1);
+    setDigito(relDig[3], ok ? mi % 10 : -1);
+    setDigito(relDig[4], ok ? Math.floor(ss / 10) : -1);
+    setDigito(relDig[5], ok ? ss % 10 : -1);
+    var op = (ok && ss % 2 === 0) ? '1' : '0.25'; /* dois pontos piscando a cada segundo */
+    relPontos[0].setAttribute('fill-opacity', op);
+    relPontos[1].setAttribute('fill-opacity', op);
+
+    var data = 'aguardando a hora da internet';
+    if (ok) {
+      var dia = DIAS[d.getUTCDay()];
+      data = dia.charAt(0).toUpperCase() + dia.substring(1) + ', ' + d.getUTCDate() + ' de ' +
+             MESES[d.getUTCMonth()] + ' de ' + d.getUTCFullYear();
+    }
+    if (data !== relCache.data) { get('relData').textContent = data; relCache.data = data; }
+
+    var nota = 'PC desligado ou painel fora do ar';
+    if (nota !== relCache.nota) { get('relNota').textContent = nota; relCache.nota = nota; }
+  }
+
+  /* redesenha na virada de cada segundo do relogio do tablet */
+  function agendar() {
+    if (!mostrando) return;
+    var falta = 1000 - (agora() % 1000) + 20;
+    timerRelogio = setTimeout(function () {
+      desenhar();
+      agendar();
+    }, falta);
+  }
+
+  function mostrar() {
+    if (mostrando) return;
+    montar();
+    if (!montado) return; /* sem SVG: fica preto e segue tentando o PC */
+    mostrando = true;
+    get('relogio').style.display = 'block';
+    log('relogio na tela (PC nao respondeu)');
+    desenhar();
+    agendar();
+  }
+
+  /* ---------- sonda do PC ---------- */
+
+  var abrindo = false;
+
+  function entrarNoPainel() {
+    if (abrindo) return;
+    abrindo = true;
+    log('PC respondeu: abrindo o painel');
+    location.replace(PAINEL);
+  }
+
+  /* Testa se o servidor do painel responde carregando sonda.js como <script> (script de outra
+     origem carrega mesmo vindo de file://; XHR nao, por causa do CORS). Uma sonda por vez. */
+  function sonda() {
+    if (abrindo) return;
+    var s = document.createElement('script');
+    var feito = false;
+    function fim(ok) {
+      if (feito) return;
+      feito = true;
+      s.onload = null;
+      s.onerror = null;
+      if (s.parentNode) s.parentNode.removeChild(s);
+      if (ok) {
+        entrarNoPainel();
+      } else {
+        mostrar();
+        setTimeout(sonda, SONDA_INTERVALO_MS);
+      }
+    }
+    s.onload = function () { fim(true); };
+    s.onerror = function () { fim(false); };
+    setTimeout(function () { fim(false); }, SONDA_LIMITE_MS);
+    s.src = SONDA + '?t=' + agora();
+    document.getElementsByTagName('head')[0].appendChild(s);
+  }
+
+  /* ---------- ajuste do palco 1024x600 ao viewport do WebView (igual ao painel) ---------- */
+  (function () {
+    var st = get('stage');
+    var temZoom = ('zoom' in st.style);
+    var ultimo = '';
+    function fit() {
+      var w = window.innerWidth || document.documentElement.clientWidth;
+      var h = window.innerHeight || document.documentElement.clientHeight;
+      if (!w || !h) return;
+      var sc = Math.min(w / 1024, h / 600);
+      var chave = sc.toFixed(4);
+      if (chave === ultimo) return;
+      ultimo = chave;
+      st.style.left = '0px';
+      if (temZoom) {
+        st.style.zoom = sc;
+      } else {
+        var t = 'scale(' + sc + ')';
+        st.style.webkitTransform = t;
+        st.style.transform = t;
+      }
+    }
+    fit();
+    window.addEventListener('resize', fit, false);
+    setTimeout(fit, 300);
+    setTimeout(fit, 1500);
+    setInterval(fit, 2000);
+  })();
+
+  log('pagina local aberta');
+  sonda();
+  setTimeout(mostrar, MOSTRAR_APOS_MS);
+})();
+</script>
+</body>
+</html>

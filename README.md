@@ -42,6 +42,7 @@ painel-monitoramento\
 ├─ tools\PresentMon\    PresentMon (Intel, MIT) usado pelo FPS + LEIAME.txt com versao e SHA-256
 ├─ iniciar.ps1          wrapper chamado pela tarefa (roda escondido, grava log)
 ├─ desinstalar.ps1      remove tarefa, processo e regra de firewall
+├─ tablet-app\          fonte e build do app do tablet (PainelKiosk): página local com relógio
 ├─ app\                 build publicado em uso (app-old\ = versão anterior)
 ├─ logs\                (legado) os logs agora ficam em %LOCALAPPDATA%\PainelMonitor\logs
 └─ src\PainelMonitor\   código-fonte
@@ -50,7 +51,7 @@ painel-monitoramento\
    ├─ Nvml.cs           P/Invoke da NVML
    ├─ FrameHub.cs       FPS/frametime do jogo (PresentMon filho) -> /api/fps
    ├─ app.manifest      requireAdministrator
-   └─ wwwroot\          index.html, estilo.css, app.js
+   └─ wwwroot\          index.html, estilo.css, app.js, sonda.js (sonda do app do tablet)
 ```
 
 ## Instalação
@@ -113,7 +114,7 @@ ocupadas e uma linha de 12 s (3 px). Sem jogo, volta aos núcleos.
   (`dwm`, `msedgewebview2`, navegadores, launchers...), e que seja o da janela em primeiro plano; na falta
   dele, o de maior taxa em `Hardware: Independent Flip` (tela cheia). Alt-tab segura o jogo por 10 s.
 - **`config.json`, seção `fps`:** `ativo` (desliga tudo), `minFps`, `excluir` (nomes a ignorar além da
-  lista padrão), `exe` e `sha256` (outra versão do PresentMon).
+  lista padrão), `vigiaSegundos` (ver "Vigia do PresentMon"), `exe` e `sha256` (outra versão do PresentMon).
 - **Segurança:** o painel é elevado e o `.exe` fica numa pasta gravável pelo usuário. O SHA-256 é
   conferido antes de cada execução (diferente = não executa) e o filho morre junto com o painel (Job
   Object). A assinatura (Intel) foi conferida ao baixar. `/api/fps` expõe o nome do jogo à rede local.
@@ -132,6 +133,18 @@ ocupadas e uma linha de 12 s (3 px). Sem jogo, volta aos núcleos.
   FPS por horas em 2026-11-18). O painel encerra a sessão ao parar e o `atualizar.ps1` também; se
   algum teste for interrompido, rode como administrador `logman stop <nome da sessão> -ets`
   (`logman query -ets` lista as sessões).
+- **Vigia do PresentMon (2026-12-17):** o FPS sumiu por mais de 40 min com o CS2 aberto. O PresentMon filho
+  estava vivo, a sessão ETW "Executando" e o jogo apresentando (um PresentMon avulso viu ~267 fps), mas o filho
+  não entregava nenhuma linha (0,016 s de CPU em 8 s); reiniciar o painel resolveu na hora. **A causa do
+  travamento não foi achada.** Agora o `FrameHub` reinicia o filho se **nenhuma linha** chegar por 60 s
+  (`vigiaSegundos` na seção `fps` do `config.json`; `0` desliga; o mínimo aceito é 20). A regra não depende de
+  haver jogo (o desktop sempre apresenta algo) e a espera dobra a cada ação (teto de 10 min, volta ao padrão
+  depois de 30 min sem ação), para uma área de trabalho realmente parada não gerar reinícios em loop. Cada ação
+  deixa no `out.log` uma linha `fps: PresentMon sem linhas há N s ...` com as linhas recebidas, a CPU do filho, o
+  processo em primeiro plano e o Status/Buffers da sessão ETW: é o dado que faltou para achar a causa. Testado
+  (2026-12-17, CS2 aberto): 75 s de fluxo normal sem nenhum aviso; filho suspenso de propósito (trava simulada) →
+  reiniciado aos 60 s e FPS de volta 5 s depois. **Não testado:** a trava real (só a simulada), área de trabalho
+  parada por horas (a espera crescente) e suspensão/hibernação do Windows.
 - **Atualizar o painel sem refazer firewall/tarefa:** publicar em `app-new` e rodar `atualizar.ps1`
   como administrador (para o painel, copia por cima com robocopy e reinicia a tarefa).
   O `instalar.ps1` só quando a regra de firewall ou a tarefa precisarem ser recriadas.
@@ -176,10 +189,10 @@ altura. Só `wwwroot` mudou (HTML, CSS e `app.js`, bloco "modo relógio"); o ser
   desligado a conexão ficaria pendurada por minutos. Com a guarda o relógio entra 15 s depois da primeira falha;
   medido no tablet com o servidor derrubado: aos 21 s ainda o painel com o aviso "Sem conexão", e nos quatro testes
   o relógio já estava na tela entre 31 e 36 s depois da queda.
-- **Limite conhecido:** só aparece se a página **já estava carregada** quando o PC desligou. Se o tablet
-  reiniciar com o PC desligado, o PainelKiosk (carrega a URL uma vez, sem retry nem página local; o fonte não
-  está no PC) mostra a página de erro do WebView e, de qualquer forma, o relógio do tablet estaria em 1970. O
-  Vigia reabre o app quando o PC volta. Corrigir isso exigiria refazer o APK com uma página local de fallback.
+- **Limite do app antigo (tratado em 2026-12-14, ver "App do tablet: página local com relógio"):** o modo relógio
+  da página só aparece se ela **já estava carregada** quando o PC desligou. O PainelKiosk antigo carregava a URL do
+  PC uma vez, sem retry nem página local; com o tablet reiniciando com o PC desligado mostrava a página de erro
+  do WebView, e o relógio do tablet estaria em 1970. O app novo abre antes uma página local com o relógio.
 - **Para o tablet ganhar a mudança** é preciso recarregar a página (reiniciar o app PainelKiosk por ADB ou
   reiniciar o tablet): a página já aberta continua com o `app.js` antigo.
 - **Testado** no navegador a 1024x600 simulando o servidor fora do ar (requisição que falha e requisição que
@@ -207,6 +220,40 @@ altura. Só `wwwroot` mudou (HTML, CSS e `app.js`, bloco "modo relógio"); o ser
 - **Cache:** o servidor manda `ETag` e `Last-Modified`, sem `Cache-Control`. O tablet pegou o `app.js` novo logo
   depois de reiniciar o app, mas se algum dia ele insistir no JS antigo, a saída é `Cache-Control: no-cache` nos
   arquivos estáticos (`UseStaticFiles` no `Program.cs`).
+
+## App do tablet: página local com relógio (2026-12-14)
+
+**Problema (pedido do usuário):** com o PC desligado, o tablet que desliga e liga de novo voltava em "sem conexão"
+(a página de erro do WebView) em vez de mostrar o relógio. **Causa:** o PainelKiosk antigo
+(`com.brok.painelkiosk`, 12.789 bytes, fonte perdido) tinha a URL do PC fixa no código, abria uma vez e não tratava
+erro de carregamento (desmontado: `MainActivity` com `loadUrl` fixo, `BootReceiver` e um `WebViewClient` só com
+`shouldOverrideUrlLoading`).
+
+**O que mudou:** o app foi refeito com o fonte em `tablet-app\` (Java sem dependências, mesmos comportamentos do
+antigo: sem título, tela cheia, tela sempre ligada, Voltar desligado, `PainelKiosk.log` no logcat, recarrega ao
+voltar ao primeiro plano, abre sozinho no boot). Diferenças:
+
+- Abre `file:///android_asset/inicio.html` (dentro do APK) em vez da URL do PC. A página começa preta, **mostra o
+  relógio se o PC não responder em 3 s** e **testa o PC a cada 4 s** carregando o arquivo mínimo `sonda.js` do
+  `wwwroot` como `<script>` (script de outra origem carrega mesmo vindo de `file://`; XHR não, por causa do
+  CORS). Quando carrega, vai para o painel (`location.replace`). O endereço do PC fica só nessa página.
+- O relógio tem a mesma geometria do modo relógio do painel (conferido: os 42 polígonos e os 2 quadrados dos dois
+  pontos dão o mesmo hash nas duas páginas; a nota do rodapé é mais curta). A hora é a do próprio tablet em UTC-3
+  fixo; com o ano abaixo de 2026 (RTC no 1970) mostra os segmentos apagados e "aguardando a hora da internet".
+- Se uma página do PC falhar ao carregar (`onReceivedError`), o app volta para a página local.
+- **Data e hora automáticas ligadas no tablet** (`settings put global auto_time 1`; estava em 0): o Android acerta a
+  hora por NTP assim que o Wi-Fi conecta. Medido: de 1970 para a hora certa em ~2 s. O fuso do sistema do tablet
+  mostra horário de verão (tzdata velho), por isso as páginas usam o epoch com UTC-3 fixo.
+- **Compilar:** `tablet-app\build.ps1` (JDK 17, build-tools 34 e `android.jar` 4.1.1.4, numa pasta fora do projeto;
+  cabeçalho do script e `tablet-app\README.md`). A chave de assinatura é nova (a do app antigo não existe mais),
+  então a troca exige **desinstalar o app antigo** e **salvar o launcher padrão de novo** (passos no README da pasta).
+- **Testado (2026-12-14):** no navegador (geometria idêntica ao modo relógio, redireciona para o painel com o PC no
+  ar, ramo de hora inválida) e **no tablet**: instalação, hora automática, launcher padrão salvo e reinício com o PC
+  ligado (boot completo em 79 s, o app subiu como HOME sem seletor; relógio por ~4 s enquanto o Wi-Fi sobe e em
+  seguida o painel).
+- **Não testado:** tablet reiniciando com o PC de fato desligado (ou bloqueado por firewall, como em
+  `tools\teste-relogio-tablet.ps1`); tablet desligado de vez com perda do RTC (o NTP foi testado ligando a hora
+  automática com o tablet em 1970, sem desligar); roteador sem internet.
 
 ## Regra de cor da interface (2026-12-03)
 

@@ -12,3 +12,9 @@ tools/FanTest/resultado.txt
 
 # binario de terceiros: baixar conforme tools/PresentMon/LEIAME.txt
 tools/PresentMon/*.exe
+
+# app do tablet: o APK gerado e a chave de assinatura nunca vao para o repositorio
+tablet-app/saida/
+*.jks
+*.keystore
+senha*.txt
